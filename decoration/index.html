@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2f5f9">
+  <title>新地佳苑选房台</title>
+  <link rel="stylesheet" href="assets/selector.css">
+  <script defer src="assets/profile.js"></script>
+  <script defer src="assets/stock.js"></script>
+  <script defer src="assets/housing.js"></script>
+  <script defer src="assets/selector.js"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><path d="M7 26V12l9-6 9 6v14M4 26h24M13 26v-6h6v6M11 14h2m6 0h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <div><h1>新地佳苑选房台</h1><p>太平路东侧地块及相关配套工程</p></div>
+      </div>
+      <nav class="header-actions" aria-label="工具">
+        <button id="sources" class="button quiet">照片与口径</button>
+        <button id="backup" class="button quiet">数据备份</button>
+        <button id="settings" class="button">结算设置</button>
+      </nav>
+    </div>
+  </header>
+  <main class="page">
+    <div class="overview" aria-label="房源与预算概览">
+      <div class="stat"><span>当前可选</span><strong id="available-count">—</strong><small>蓝色房源</small></div>
+      <div class="stat"><span>现场已标记</span><strong id="taken-count">—</strong><small>已选走</small></div>
+      <div class="stat"><span>常规选购区间</span><strong id="quota-range">—</strong><small>㎡</small></div>
+      <div class="stat budget-stat"><span>购房专项款</span><strong id="budget-value">—</strong><small>元</small></div>
+    </div>
+    <p class="notice"><span class="status-dot" aria-hidden="true"></span><span>照片蓝格是本批初始房源。前面选走的房号由你现场批量标灰。</span><span class="local" id="save-status">本机自动保存</span></p>
+    <div class="workspace">
+      <section class="card stock-card" aria-labelledby="stock-title">
+        <div class="card-heading">
+          <div><h2 id="stock-title">房源座位图</h2><p>点选楼栋，在下方查看楼层和室号。</p></div>
+          <div class="segmented" aria-label="房源图操作方式">
+            <button id="mode-pick" type="button" aria-pressed="true">选房估价</button>
+            <button id="mode-update" type="button" aria-pressed="false">批量标记</button>
+          </div>
+        </div>
+        <div class="site-tools">
+          <div class="segmented site-view-toggle" aria-label="楼栋显示方式">
+            <button id="site-view-map" type="button" aria-pressed="true">平面图</button>
+            <button id="site-view-list" type="button" aria-pressed="false">楼栋列表</button>
+          </div>
+          <button class="button text-button" data-photo="261">查看总平面原图</button>
+        </div>
+        <div id="buildings" aria-label="选择楼栋"></div>
+        <div class="stock-bar">
+          <div><b id="building-title">6# 楼</b><span id="building-subtitle"></span></div>
+          <button id="floor-photo" class="button text-button">查看楼层图</button>
+        </div>
+        <div id="legend" class="legend"></div>
+        <div id="batch-panel" class="batch-panel" hidden>
+          <div class="batch-title"><h3>批量录入已选房号</h3><span id="batch-count">待提交 0 套</span></div>
+          <label class="sr-only" for="room-codes">房号，支持多楼栋</label>
+          <textarea id="room-codes" rows="2" placeholder="6-702, 6-802, 14-401　或在当前楼栋输入 702 802"></textarea>
+          <p class="hint">也可在图上逐格点选或拖出一块。连续同尾号可写 6-702~902，录入后统一提交。</p>
+          <div class="button-row">
+            <button id="stage-codes" class="button">加入待提交</button>
+            <button id="commit-taken" class="button primary">标为已选走</button>
+            <button id="commit-restore" class="button">恢复可选</button>
+            <button id="clear-batch" class="button text-button">清空</button>
+            <button id="undo" class="button text-button">撤销上批</button>
+          </div>
+          <div id="batch-errors" class="feedback" aria-live="polite"></div>
+        </div>
+        <div id="matrix" class="matrix-scroll"></div>
+        <div id="room-info" class="room-info" aria-live="polite"></div>
+      </section>
+      <aside class="card plan-card" aria-labelledby="plan-title">
+        <div class="card-heading"><div><h2 id="plan-title">三套怎么选</h2><p>推荐会随可选房源同步更新。</p></div></div>
+        <div class="side-tabs" aria-label="方案视图">
+          <button id="tab-rec" aria-pressed="true">推荐组合</button>
+          <button id="tab-cart" aria-pressed="false">已选测算 <span id="cart-count">0</span></button>
+        </div>
+        <div id="rec-panel" class="side-content">
+          <label class="field-label" for="preset">家庭配置</label>
+          <div class="preset-row">
+            <select id="preset"></select>
+            <button id="edit-config" class="button">编辑配置</button>
+          </div>
+          <p id="config-summary" class="hint"></p>
+          <div id="recommendations" aria-live="polite"></div>
+        </div>
+        <div id="cart-panel" class="side-content" hidden>
+          <div id="comparison"></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head"><h2 id="dialog-title"></h2><button id="close-dialog" class="button" aria-label="关闭窗口">关闭</button></div>
+    <div id="dialog-body" class="dialog-body"></div>
+  </dialog>
+  <input type="file" id="import-file" accept=".json,application/json" hidden>
+</body>
+</html>
