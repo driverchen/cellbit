@@ -71,7 +71,7 @@ window.HousingStock = (() => {
     [17, 17, cFour, cFourFirst, {3:all,4:all}, 263],
     [18, 0, [], [], {}, null],
     [19, 17, cFour, cFourFirst, {1:all,2:all,3:all,4:all}, null],
-    [20, 17, ae, ae, {3:all,4:[1,15]}, 262],
+    [20, 17, ae, ae, {3:all,4:all}, 262],
     [21, 0, [], [], {}, null],
   ];
 
@@ -89,7 +89,7 @@ window.HousingStock = (() => {
     16:'总图西片东侧。蓝色集中在 01 尾号的 1–13 楼。',
     17:'总图西片北排。查看前楼和实际阳台朝向。',
     19:'总图西片北排。查看前楼和实际阳台朝向。',
-    20:'总图西片西南角，靠外缘。04 尾号底部两格有遮挡，按待核处理。',
+    20:'总图西片西南角，靠外缘。04 尾号的 1604、1704 已确认属于本批可选。',
   };
   // Photo 261, with the missing southeast corner completed from the full plan.
   // Normalized building centers and approximate footprint widths. North is up.
@@ -108,8 +108,7 @@ window.HousingStock = (() => {
       for (let column = 1; column <= regular.length; column++) {
         const [type, area, balcony, typePhoto] = types[(floor === 1 ? first : regular)[column - 1]];
         const range = blue[column];
-        let source = range && floor >= range[0] && floor <= range[1] ? 'available' : 'excluded';
-        if (number === 20 && column === 4 && floor > 15) source = 'unknown';
+        const source = range && floor >= range[0] && floor <= range[1] ? 'available' : 'excluded';
         const room = code(floor, column);
         rooms.push({ id:`${number}-${room}`, building:number, room, floor, column, type, area, balcony,
           typePhoto:profile.typePhotoFallbacks?.[typePhoto] || typePhoto, source });
