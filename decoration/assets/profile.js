@@ -1,5 +1,5 @@
 window.HousingProfile = {
-  "defaultPreset": "flexible",
+  "defaultPreset": "bestFit",
   "excludePhotos": [
     272
   ],

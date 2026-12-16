@@ -3,10 +3,12 @@
 
   const defaults = Object.freeze({
     budget:0, quota:0, empty:0, garageArea:15, garageRate:1250,
+    extraBudget:50000, includeGarage:false,
     fundIncludesBalcony:false, firstFallback:true, ...root.HousingProfile?.settings,
   });
   const cleanMoney = value => Math.round((value + Number.EPSILON) * 100) / 100;
   const cap = settings => Math.round(settings.quota * 1200) / 1000;
+  const priceLimit = settings => cleanMoney(settings.budget + (settings.extraBudget ?? defaults.extraBudget));
   const floorStep = floor => Math.min(floor - 1, 11);
   const isEligible = (room, state) => room.source === 'available'
     || (room.source === 'unknown' && state.verified[room.id]);
@@ -38,6 +40,7 @@
       deposit:2500,
     };
   }
+  const garageCharge = (costs, settings) => settings.includeGarage ? costs.garage : 0;
 
   function estimate(rooms, settings, notes) {
     const area = rooms.reduce((sum, room) => sum + room.area, 0);
@@ -61,7 +64,7 @@
       return surcharge;
     }
     const residence = parts.total + fees.floor + excessLayer(false);
-    const total = cleanMoney(residence + fees.balcony + fees.garage + fees.fund + fees.deposit);
+    const total = cleanMoney(residence + fees.balcony + garageCharge(fees, settings) + fees.fund + fees.deposit);
     return {
       area, balconyArea, ...parts, ...fees, residence:cleanMoney(residence),
       total, high:cleanMoney(total + excessLayer(true) - excessLayer(false)),
@@ -122,6 +125,17 @@
     return true;
   }
 
+  function pairRelation(a, b) {
+    if (a.building !== b.building) return { tier:2, label:'跨栋备选' };
+    if (a.column === b.column && Math.abs(a.floor-b.floor) === 1) {
+      return { tier:0, label:'同侧上下相邻' };
+    }
+    if (a.floor === b.floor && a.layoutGroup && a.layoutGroup === b.layoutGroup) {
+      return { tier:0, label:'同层对门候选 · 门位待核' };
+    }
+    return { tier:1, label:a.floor === b.floor ? '同栋同层 · 单元与门位待核' : '同栋备选' };
+  }
+
   function livability(room, note, target) {
     const sun = { good:12, fair:3, poor:-16 }[note?.sun] || 0;
     return sun - Math.abs(room.floor - target) - (room.floor === 1 ? 18 : 0);
@@ -130,11 +144,15 @@
   function recommend(rooms, state, configuration, limit = 5) {
     const { settings, notes } = state;
     const choices = rooms.filter(room => isAvailable(room, state));
+    const maximum = priceLimit(settings);
+    const usePriority = configuration.relation === 'prefer';
+    const symmetric = JSON.stringify(configuration.roles[0]) === JSON.stringify(configuration.roles[1]);
     const fallbackOptions = settings.firstFallback ? [false, true] : [false];
     for (const rescue of fallbackOptions) {
       const pools = configuration.roles.map((role, index) => choices.filter(room => allowed(room, role, rescue)).map(room => {
         const costs = roomCosts(room, settings, notes[room.id]);
-        return { room, cost:Object.values(costs).reduce((sum, value) => sum + value, 0), score:livability(room, notes[room.id], index === 2 ? 6 : 8) };
+        const cost = costs.floor + costs.balcony + costs.fund + costs.deposit + garageCharge(costs, settings);
+        return { room, cost, first:Number(room.floor === 1), score:livability(room, notes[room.id], index === 2 ? 6 : 8) };
       }));
       const groups = new Map();
       for (const candidate of pools[2]) {
@@ -143,28 +161,20 @@
         groups.get(key).push(candidate);
       }
       const found = [];
-      const keys = new Set();
       const pairOptions = new Map();
-      const symmetric = JSON.stringify(configuration.roles[0]) === JSON.stringify(configuration.roles[1]);
-      const floorOneFree = candidate => Number(candidate.room.floor === 1);
-      const byScore = (a,b) => b.score - a.score || b.cost - a.cost || a.room.id.localeCompare(b.room.id);
-      const compare = (a,b) => a.first - b.first || Number(a.over > 0) - Number(b.over > 0)
-        || (a.over && b.over ? a.over - b.over : 0)
-        || b.area - a.area || b.score - a.score || Math.abs(a.balance) - Math.abs(b.balance);
-
-      // Three top candidates cover the case where the first two roles have already used two rooms.
+      let bestTier = Infinity;
+      const compare = (a,b) => a.first - b.first || b.area - a.area
+        || a.total - b.total || b.score - a.score || a.key.localeCompare(b.key);
       for (const group of groups.values()) {
-        group.sort((a,b) => a.cost - b.cost || byScore(a,b));
-        let best = [];
-        for (const candidate of group) {
-          best = [...best, candidate].sort(byScore).slice(0, 3);
-          candidate.bestWithin = best;
-        }
+        group.sort((a,b) => a.cost - b.cost || b.score - a.score || a.room.id.localeCompare(b.room.id));
       }
       for (const a of pools[0]) {
         for (const b of pools[1]) {
           if (symmetric && a.room.id >= b.room.id) continue;
           if (!compatible(a.room, b.room, configuration.relation)) continue;
+          const relation = pairRelation(a.room,b.room);
+          const tier = usePriority ? relation.tier : 0;
+          if (tier > bestTier) continue;
           const pairArea = Math.round((a.room.area + b.room.area) * 1000);
           if (!pairOptions.has(pairArea)) {
             const options = [];
@@ -177,43 +187,37 @@
             pairOptions.set(pairArea,options.sort((left,right)=>right.area-left.area));
           }
           const pairCost = a.cost + b.cost;
-          const pairFirst = floorOneFree(a) + floorOneFree(b);
-          const pairScore = a.score * 2 + b.score * 2
-            + (a.room.building === b.room.building ? 3 : 0)
-            + (a.room.floor === b.room.floor ? 1 : 0);
-          const pair = a.room.id < b.room.id ? [a.room.id,b.room.id] : [b.room.id,a.room.id];
+          const pairScore = a.score * 2 + b.score * 2;
           for (const { area, group, base:areaCost } of pairOptions.get(pairArea)) {
-            const bottom = found.length === limit ? found.at(-1) : null;
-            if (!rescue && bottom && !bottom.over && area < bottom.area) break;
+            const first = a.first + b.first + group[0].first;
+            const bottom = tier === bestTier && found.length === limit ? found.at(-1) : null;
+            if (!rescue && bottom && area < bottom.area) break;
+            if (bottom && (first > bottom.first || (first === bottom.first && area < bottom.area))) continue;
             const base = areaCost + pairCost;
-            const ceiling = settings.budget - base + 0.005;
-            let low = 0;
-            let high = group.length;
-            while (low < high) {
-              const mid = Math.floor((low + high) / 2);
-              if (group[mid].cost <= ceiling) low = mid + 1;
-              else high = mid;
-            }
-            const within = low ? group[low - 1].bestWithin : [];
-            const above = !rescue && bottom && !bottom.over ? 0 : Math.min(3,group.length-low);
-            const candidates = above ? within.concat(group.slice(low,low+above)) : within;
-            for (const c of candidates) {
-              if (a.room.id === c.room.id || b.room.id === c.room.id) continue;
+            for (const c of group) {
               const total = cleanMoney(base + c.cost);
+              if (total > maximum) break;
+              const worst = tier === bestTier && found.length === limit ? found.at(-1) : null;
+              if (worst && first === worst.first && area === worst.area && total > worst.total) break;
+              if (a.room.id === c.room.id || b.room.id === c.room.id) continue;
               const balance = cleanMoney(settings.budget - total);
-              const first = pairFirst + floorOneFree(c);
               const score = pairScore + c.score;
-              const plan = { area, total, balance, over:Math.max(0,-balance), first, score };
+              if (tier < bestTier) {
+                bestTier = tier;
+                found.length = 0;
+              }
+              const key = [a.room.id,b.room.id,c.room.id].sort().join('|');
+              const plan = { area, total, balance, first, score, key, relation,
+                rooms:symmetric && a.room.floor > b.room.floor ? [b.room,a.room,c.room] : [a.room,b.room,c.room] };
               if (found.length >= limit && compare(plan, found.at(-1)) >= 0) continue;
-              const key = `${pair[0]}|${pair[1]}|${c.room.id}`;
-              if (keys.has(key)) continue;
-              plan.rooms = symmetric && a.room.floor > b.room.floor
-                ? [b.room,a.room,c.room] : [a.room,b.room,c.room];
-              plan.key = key;
+              const duplicate = found.findIndex(item=>item.key === key);
+              if (duplicate >= 0) {
+                if (compare(plan,found[duplicate]) >= 0) continue;
+                found.splice(duplicate,1);
+              }
               found.push(plan);
               found.sort(compare);
-              keys.add(key);
-              if (found.length > limit) keys.delete(found.pop().key);
+              if (found.length > limit) found.pop();
             }
           }
         }
@@ -223,5 +227,5 @@
     return { plans:[], counts:configuration.roles.map(role=>choices.filter(room=>allowed(room,role,false)).length), rescue:false };
   }
 
-  root.Housing = { defaults, cap, cleanMoney, isEligible, isAvailable, formatId, sunHint, baseCharge, roomCosts, estimate, parseBatch, recommend };
+  root.Housing = { defaults, cap, priceLimit, cleanMoney, isEligible, isAvailable, formatId, sunHint, baseCharge, roomCosts, estimate, parseBatch, recommend };
 })(typeof window === 'undefined' ? globalThis : window);

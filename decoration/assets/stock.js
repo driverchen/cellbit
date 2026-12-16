@@ -115,12 +115,19 @@ window.HousingStock = (() => {
         const source = range && floor >= range[0] && floor <= range[1] ? 'available' : 'excluded';
         const room = code(floor, column);
         rooms.push({ id:`${number}-${room}`, building:number, room, floor, column, type, area, balcony,
+          layoutGroup:photo ? Math.ceil(column / 2) : null,
           typePhoto:profile.typePhotoFallbacks?.[typePhoto] || typePhoto, source });
       }
     }
     return { number, floors, columns:regular.length, sourcePhoto:photo, location:location[number], rooms };
   });
   const presets = {
+    bestFit: {
+      title:'三套 · 同栋优先', relation:'prefer',
+      roles:Array.from({ length:3 }, () => ({
+        building:'', column:'', minArea:0, maxArea:999, minFloor:4, maxFloor:17,
+      })),
+    },
     ...profile.presets,
     flexible: {
       title:'三套 · 跨楼栋找', relation:'any',

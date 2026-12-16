@@ -3,6 +3,8 @@
   const stock = window.HousingStock;
   const housing = window.Housing;
   const profile = window.HousingProfile || {};
+  const track = (action,details) => window.HousingActivity?.track(action,details);
+  const trackRoom = (action,room) => track(action,{ building:room.building,room:room.room });
   const byId = new Map(stock.rooms.map(room => [room.id, room]));
   const byBuilding = new Map(stock.buildings.map(building => [building.number, building]));
   const photos = new Map(stock.photos.map(photo => [photo.id, photo]));
@@ -24,18 +26,23 @@
   const rates = [1050,1250,1550];
   const rateLabels = {1050:'其他',1250:'朝北',1550:'朝南'};
   const roleNames = ['自住一', '自住二', '第三套'];
-  const relations = { stack:'同栋同尾号，上下相邻', sameLevel:'同栋同层，门位另核', same:'同栋，优先同层', any:'可跨栋' };
+  const relations = {
+    prefer:'对门或上下楼优先，跨栋兜底', stack:'同栋同尾号，上下相邻',
+    sameLevel:'同栋同层，门位另核', same:'限同栋', any:'可跨栋',
+  };
 
   function readState(source) {
     const data = object(source);
     const raw = object(data.settings);
     const settings = {
       budget:number(raw.budget, housing.defaults.budget, 0, 30000000),
+      extraBudget:number(raw.extraBudget, housing.defaults.extraBudget, 0, 1000000),
       quota:number(raw.quota, housing.defaults.quota, 0, 1000),
       empty:number(raw.empty, housing.defaults.empty, 0, 1000),
       garageArea:number(raw.garageArea, housing.defaults.garageArea, 0, 500),
       garageRate:rates.includes(Number(raw.garageRate)) ? Number(raw.garageRate) : housing.defaults.garageRate,
       fundIncludesBalcony:raw.fundIncludesBalcony === true,
+      includeGarage:raw.includeGarage === true,
       firstFallback:raw.firstFallback !== false,
     };
     settings.empty = Math.min(settings.empty, settings.quota);
@@ -76,10 +83,11 @@
         }),
       };
     }
-    const preset = Object.hasOwn(stock.presets,data.preset) ? data.preset : (profile.defaultPreset || 'flexible');
+    const preset = data.recommendationVersion === 2 && Object.hasOwn(stock.presets,data.preset)
+      ? data.preset : (profile.defaultPreset || 'bestFit');
     const building = byBuilding.has(Number(data.building)) ? Number(data.building) : 6;
     const buildingView = data.buildingView === 'list' ? 'list' : 'map';
-    return { settings, notes, verified, taken, configs, preset, building, buildingView };
+    return { settings, notes, verified, taken, configs, preset, building, buildingView, recommendationVersion:2 };
   }
 
   let state;
@@ -135,6 +143,7 @@
     save();
     renderStock(keepScroll);
     revealMapBuilding();
+    track('building_view',{ building });
     if (room) el('matrix').querySelector(`[data-room="${room}"]`)?.scrollIntoView({ block:'nearest', inline:'nearest' });
   }
 
@@ -257,7 +266,8 @@
       <button class="button" id="edit-note">日照 / 车库</button></div></div>
       <p class="detail-line">${room.floor} 楼 · 住宅 ${square(room.area)}㎡ · 折算阳台 ${square(room.balcony)}㎡ · ${housing.sunHint(room,note)}</p>
       ${b.sourcePhoto ? '' : '<p class="detail-line">该栋面积按分配表和通用户型表配对，具体户型与门位待楼层图核实。</p>'}
-      <p class="detail-line">住宅单价参考：合法面积 ${whole.format(base)} 元/㎡，调剂 ${whole.format(adjustment)} 元/㎡ · 车库估 ${whole.format(costs.garage)} 元</p>
+      <p class="detail-line">住宅单价参考：合法面积 ${whole.format(base)} 元/㎡，调剂 ${whole.format(adjustment)} 元/㎡
+        · ${state.settings.includeGarage ? `车库估 ${whole.format(costs.garage)} 元` : '车库待配'}</p>
       ${note?.memo ? `<p class="detail-line">${escape(note.memo)}</p>` : ''}`;
     el('edit-note').onclick = () => openNote(room);
     if (el('confirm-unknown')) el('confirm-unknown').onclick = () => openVerify(room);
@@ -296,17 +306,20 @@
     const calc = housing.estimate(rooms,state.settings,state.notes);
     const excess = calc.excess > .00001;
     const short = calc.area < state.settings.quota - .00001;
-    const fees = [['住宅款',calc.residence],['阳台',calc.balcony],['车库',calc.garage],['维修资金',calc.fund],['装潢押金',calc.deposit]];
+    const overLimit = calc.high > housing.priceLimit(state.settings);
+    const fees = [['住宅款',calc.residence],['阳台',calc.balcony],['维修资金',calc.fund],['装潢押金',calc.deposit]];
+    if (state.settings.includeGarage) fees.push(['车库',calc.garage]);
     view.innerHTML = `
       <ul class="cart-list">${rooms.map(room=>`<li><div><button class="room-chip" data-focus="${room.id}">${housing.formatId(room)}</button>
         <small>${room.type} · ${square(room.area)}㎡</small></div><button class="button text-button" data-remove="${room.id}" aria-label="移除 ${housing.formatId(room)}">移除</button></li>`).join('')}</ul>
-      <div class="comparison-total"><span>五项合计</span><strong>${cash.format(calc.total)}${calc.high !== calc.total ? `–${cash.format(calc.high)}` : ''} 元</strong>
+      <div class="comparison-total"><span>估算合计 · ${state.settings.includeGarage ? '含车库' : '车库待配'}</span><strong>${cash.format(calc.total)}${calc.high !== calc.total ? `–${cash.format(calc.high)}` : ''} 元</strong>
         <small class="${calc.difference < 0 ? 'negative' : 'positive'}">${differenceLabel(calc.difference)}${calc.high !== calc.total ? '（按低估值）' : ''}</small></div>
       <p class="hint">住宅 <b>${square(calc.area)}㎡</b> · 折算阳台 ${square(calc.balconyArea)}㎡ · 调剂 ${square(calc.adjustment)}㎡</p>
       ${short ? `<p class="pill warning">距安置面积还差 ${square(state.settings.quota - calc.area)}㎡</p>` : ''}
       ${excess ? `<p class="pill warning">超常规上限 ${square(calc.excess)}㎡，现场审批</p>` : ''}
+      ${overLimit ? `<p class="pill warning">高于总价上限 ${cash.format(housing.priceLimit(state.settings))} 元</p>` : ''}
       <ul class="breakdown">${fees.map(([label, amount])=>`<li><span>${label}</span><b>${cash.format(amount)} 元</b></li>`).join('')}</ul>
-      <div class="cart-tools"><small class="hint">按选定实测数据和车库结算。</small><button class="button text-button" id="clear-cart">清空测算</button></div>`;
+      <div class="cart-tools"><small class="hint">按选定实测数据结算。</small><button class="button text-button" id="clear-cart">清空测算</button></div>`;
     el('clear-cart').onclick = () => { picked.clear(); renderCart(); renderStock(); };
   }
 
@@ -315,24 +328,27 @@
     loadedPlans = [];
     const config = state.configs[state.preset];
     el('preset').value = state.preset;
-    el('config-summary').textContent = `${relations[config.relation]} · 2、3 楼避选 · ${state.settings.firstFallback ? '1 楼仅兜底' : '仅选 4 楼以上'}`;
+    const s = state.settings;
+    const budgetText = s.quota ? ` · 总价上限 ${cash.format(housing.priceLimit(s))} 元` : '';
+    el('config-summary').textContent = `${relations[config.relation]} · 优先 4 楼及以上${budgetText} · ${s.includeGarage ? '含车库' : '车库待配'}`;
     if (!state.settings.quota) {
       el('recommendations').innerHTML = '<p class="empty-state compact">填写协议安置面积和专项款后，即可推荐三套组合。已有本机备份也可直接导入。</p><div class="button-row"><button class="button primary" data-open-settings>填写结算设置</button></div>';
       return;
     }
     el('recommendations').innerHTML = '<p class="empty-state compact">正在按当前房源计算…</p>';
     recommendationTask = setTimeout(() => {
-      const result = housing.recommend(stock.rooms,state,config,4);
+      const result = housing.recommend(stock.rooms,state,config,5);
       loadedPlans = result.plans;
       if (!result.plans.length) {
-        el('recommendations').innerHTML = `<p class="empty-state compact">当前配置没有凑齐三套。三个位置各有 ${result.counts.join(' / ')} 套候选。可切其他配置，或放宽楼栋、面积、两套之间的位置要求。</p>`;
+        el('recommendations').innerHTML = `<p class="empty-state compact">在 ${square(s.quota)}–${square(housing.cap(s))}㎡ 和总价上限内暂无符合配置的三套组合。三个位置各有 ${result.counts.join(' / ')} 套候选。</p>`;
         return;
       }
       el('recommendations').innerHTML = result.plans.map((plan,index)=>`
         <article class="recommendation">
-        <div class="rec-head"><b>${square(plan.area)}㎡</b><span>五项 ${whole.format(plan.total)} 元</span></div>
+        <div class="rec-head"><b>${square(plan.area)}㎡</b><span>估算 ${cash.format(plan.total)} 元</span></div>
+        <p class="hint">${plan.relation.label}${plan.first ? ' · 1 楼兜底' : ''}</p>
         <div class="rec-rooms">${plan.rooms.map(room=>`<button class="room-chip" data-focus="${room.id}" title="${room.floor}楼 · ${housing.sunHint(room,state.notes[room.id])}">${housing.formatId(room)}</button>`).join('')}</div>
-        <div class="rec-foot"><span class="${plan.over ? 'negative' : 'positive'}">${differenceLabel(plan.balance)}${plan.first ? ' · 1 楼兜底' : ''}</span>
+        <div class="rec-foot"><span class="${plan.balance < 0 ? 'negative' : 'positive'}">${differenceLabel(plan.balance)}</span>
         <button class="button ${index === 0 ? 'primary' : ''}" data-plan="${index}">试算这组</button></div></article>`).join('');
     }, 20);
   }
@@ -376,6 +392,7 @@
     if (count) {
       undoStack.push(before);
       if (undoStack.length > 20) undoStack.shift();
+      track(action ? 'batch_taken' : 'batch_restored',{ quantity:count });
     }
     batchMessage(`${action ? '已标记选走' : '已恢复可选'} ${count} 套${skipped ? `，${skipped} 套原状态未变` : ''}。`);
     dataChanged();
@@ -397,20 +414,23 @@
     const s = state.settings;
     openDialog('结算设置',`<form id="settings-form"><div class="fields">
       ${numericField('专项款本息（元）','budget',s.quota ? s.budget : '',0,30000000,'.01')}
+      ${numericField('最多可补（元）','extraBudget',s.extraBudget,0,1000000,'.01')}
       ${numericField('协议安置面积（㎡）','quota',s.quota || '',1,1000,'.001')}
       ${numericField('其中空方面积（㎡）','empty',s.empty,0,s.quota || 1000,'.001')}
       ${numericField('默认每套车库面积（㎡）','garageArea',s.garageArea,0,500,'.001')}
       ${garageSelect(s.garageRate)}</div>
-      <div class="checks"><label><input name="fundIncludesBalcony" type="checkbox" ${s.fundIncludesBalcony ? 'checked' : ''}>维修资金面积含折算阳台</label>
+      <div class="checks"><label><input name="includeGarage" type="checkbox" ${s.includeGarage ? 'checked' : ''}>估算计入车库</label>
+        <label><input name="fundIncludesBalcony" type="checkbox" ${s.fundIncludesBalcony ? 'checked' : ''}>维修资金面积含折算阳台</label>
         <label><input name="firstFallback" type="checkbox" ${s.firstFallback ? 'checked' : ''}>允许 1 楼作为推荐兜底</label></div>
-      <p class="hint">${escape(profile.settingsHint || '请按本户协议填写安置面积和专项款本息。')}空方面积按协议修改。单套实际车库面积与计价可在房源详情覆盖默认值。</p>
+      <p class="hint">${escape(profile.settingsHint || '请按本户协议填写安置面积和专项款本息。')}推荐总价上限为专项款加「最多可补」。车库后配时可按实际面积与价格另算。</p>
       <div class="button-row"><button class="button primary" type="submit">保存并重算</button></div></form>`);
     const form = el('settings-form');
     form.elements.quota.oninput = () => { form.elements.empty.max = form.elements.quota.value; };
     form.onsubmit = event => {
       event.preventDefault();
       const fields = new FormData(form);
-      state = readState({ ...state, settings:{ ...Object.fromEntries(fields), fundIncludesBalcony:fields.has('fundIncludesBalcony'), firstFallback:fields.has('firstFallback') } });
+      state = readState({ ...state, settings:{ ...Object.fromEntries(fields), includeGarage:fields.has('includeGarage'),
+        fundIncludesBalcony:fields.has('fundIncludesBalcony'), firstFallback:fields.has('firstFallback') } });
       closeDialog();
       dataChanged('已保存结算设置。');
     };
@@ -428,7 +448,7 @@
       ${numericField('最低常规楼层',`minFloor${index}`,role.minFloor,4,17)}
       ${numericField('最高楼层',`maxFloor${index}`,role.maxFloor,4,17)}
       </div></fieldset>`).join('')}
-      <p class="hint">楼栋和尾号留空可跨楼查找。推荐先找 4 楼及以上的合规组合，再比较专项款、面积和日照记录。同栋同层只说明楼层关系，门是否相对要看图或现场。</p>
+      <p class="hint">留空楼栋和尾号可查全部房源。每个优先级内先排面积大的，同面积再按总价从低到高排。2、3 楼避选，符合条件的 4 楼及以上选完后才考虑 1 楼。对门候选需现场核对门位。</p>
       <div class="feedback" id="config-error"></div><div class="button-row"><button class="button primary" type="submit">保存配置</button><button class="button" type="button" id="reset-config">恢复此配置默认值</button></div></form>`);
     el('reset-config').onclick = () => {
       state.configs[state.preset] = copy(stock.presets[state.preset]);
@@ -571,6 +591,7 @@
   el('undo').onclick = () => {
     const before = undoStack.pop();
     if (!before) return;
+    track('batch_undo',{ quantity:Object.keys(before).length });
     for (const [id,value] of Object.entries(before)) {
       if (value) state.taken[id] = true;
       else delete state.taken[id];
@@ -592,10 +613,11 @@
     }
     if (mode === 'pick' && available(room)) {
       if (room.floor === 2 || room.floor === 3) toast('2、3 楼按家庭要求仅查看。');
-      else if (picked.has(id)) picked.delete(id);
-      else { picked.add(id); activateTab('cart'); }
+      else if (picked.has(id)) { picked.delete(id); trackRoom('room_remove',room); }
+      else { picked.add(id); trackRoom('room_add',room); activateTab('cart'); }
       renderCart();
     }
+    if (mode === 'pick') trackRoom('room_view',room);
     renderStock();
   };
   el('matrix').onkeydown = event => {
@@ -655,12 +677,17 @@
       const room = byId.get(focus);
       if (room) switchBuilding(room.building,room.id,true);
     }
-    if (remove) { picked.delete(remove); renderStock(); renderCart(); }
+    if (remove) {
+      if (picked.delete(remove)) trackRoom('room_remove',byId.get(remove));
+      renderStock();
+      renderCart();
+    }
     if (plan !== undefined && loadedPlans[Number(plan)]) {
       const rooms = loadedPlans[Number(plan)].rooms;
       if (!rooms.every(available)) { updateRecommendations(); return; }
       picked.clear();
       for (const room of rooms) picked.add(room.id);
+      track('plan_estimate',{ quantity:rooms.length });
       switchBuilding(rooms[0].building,rooms[0].id,true);
       renderCart(); activateTab('cart');
     }
