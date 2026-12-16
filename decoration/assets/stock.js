@@ -23,9 +23,13 @@ window.HousingStock = (() => {
     [279, '155530', 'C 户型'],
     [280, '155534', 'E 户型'],
     [281, '155535', '现场分配表（蓝色对应太平路）'],
+    [282, null, '2# 标准层与车库', 'assets/plans/02.jpg'],
+    [283, null, '4# 标准层与车库', 'assets/plans/04.jpg'],
+    [284, null, '16# 标准层与车库', 'assets/plans/16.jpg'],
+    [285, null, '19# 标准层与车库', 'assets/plans/19.jpg'],
   ].filter(([id]) => !profile.excludePhotos?.includes(id))
-    .map(([id, time, title]) => ({
-      id, title, path: profile.photoPaths?.[id] || `微信图片_20261214${time}_${id}_123.jpg`,
+    .map(([id, time, title, file]) => ({
+      id, title, path: profile.photoPaths?.[id] || file || `微信图片_20261214${time}_${id}_123.jpg`,
     }));
 
   const types = {
@@ -53,9 +57,9 @@ window.HousingStock = (() => {
   // Each blue range is inclusive, indexed by the room suffix printed on photo 281.
   const rows = [
     [1, 17, ae, ae, {}, null],
-    [2, 17, ae, ae, {1:all,2:all,3:all,4:all}, null],
+    [2, 17, ae, ae, {1:all,2:all,3:all,4:all}, 282],
     [3, 17, bdl, b1d, {1:all,2:all,3:all,4:all}, null],
-    [4, 17, bd, bd, {1:all,2:all}, null],
+    [4, 17, bd, bd, {1:all,2:all}, 283],
     [5, 17, cSix, cSixFirst, {3:all,4:all,5:all,6:all}, 271],
     [6, 17, bd, bd, {1:all,2:all}, 270],
     [7, 17, cSix, cSixFirst, {}, null],
@@ -67,10 +71,10 @@ window.HousingStock = (() => {
     [13, 17, bdl, b1d, {2:[9,9],3:all,4:all}, 267],
     [14, 15, ['AH','EH','EH','AH'], ['AH','EH','EH','AH'], {1:[1,11],2:[1,11],3:[1,15],4:[1,15]}, 268],
     [15, 17, bdl, b1d, {1:all,2:all,3:all,4:all}, 264],
-    [16, 16, ['CM','CM','CM','CM'], ['CM','CM','CM','CM'], {1:[1,13]}, null],
+    [16, 16, ['CM','CM','CM','CM'], ['CM','CM','CM','CM'], {1:[1,13]}, 284],
     [17, 17, cFour, cFourFirst, {3:all,4:all}, 263],
     [18, 0, [], [], {}, null],
-    [19, 17, cFour, cFourFirst, {1:all,2:all,3:all,4:all}, null],
+    [19, 17, cFour, ['CS','C2S','C2S','CS'], {1:all,2:all,3:all,4:all}, 285],
     [20, 17, ae, ae, {3:all,4:all}, 262],
     [21, 0, [], [], {}, null],
   ];
